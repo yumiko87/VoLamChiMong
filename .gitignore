@@ -1,0 +1,43 @@
+# Dependencies & build output
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+coverage/
+
+# Secrets & environment (Zero-Secrets-in-Git)
+.env
+.env.*
+!.env.example
+secrets/
+*.key
+*.pem
+*.crt
+*.p12
+resources.json
+
+# External assets & runtime state (kept outside Git)
+runtime/mongchiton-runtime/client/
+runtime/mongchiton-runtime/client-readable/
+runtime/mongchiton-runtime/resolved-data/
+runtime/mongchiton-runtime/node_modules/
+runtime/mongchiton-runtime/data/
+runtime/mongchiton-runtime/*state*.json
+runtime/mongchiton-runtime/*misses*.json
+assets-pack/
+local-data/
+storage/
+backups/
+*.sqlite
+*.db
+*.log
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Preserved upstream git metadata
+runtime/.upstream-git/
+

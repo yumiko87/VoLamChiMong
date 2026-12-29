@@ -1,0 +1,11 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/protocol" },
+    { "path": "./packages/security" },
+    { "path": "./packages/world-engine" },
+    { "path": "./packages/asset-pipeline" },
+    { "path": "./apps/portal-api" },
+    { "path": "./apps/game-server" }
+  ]
+}

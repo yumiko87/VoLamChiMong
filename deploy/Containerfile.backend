@@ -1,0 +1,34 @@
+# Rootless Podman OCI Containerfile for Portal API & Game Channel Workers
+# Uses Fully-Qualified Image Name (FQIN) required by Podman strict registries.
+FROM docker.io/library/node:22-alpine AS builder
+WORKDIR /app
+
+COPY package.json tsconfig.base.json tsconfig.json ./
+COPY packages/protocol/package.json packages/protocol/tsconfig.json ./packages/protocol/
+COPY packages/security/package.json packages/security/tsconfig.json ./packages/security/
+COPY packages/world-engine/package.json packages/world-engine/tsconfig.json ./packages/world-engine/
+COPY packages/asset-pipeline/package.json packages/asset-pipeline/tsconfig.json ./packages/asset-pipeline/
+COPY apps/portal-api/package.json apps/portal-api/tsconfig.json ./apps/portal-api/
+COPY apps/game-server/package.json apps/game-server/tsconfig.json ./apps/game-server/
+
+RUN npm install --ignore-scripts
+
+COPY packages ./packages
+COPY apps/portal-api ./apps/portal-api
+COPY apps/game-server ./apps/game-server
+
+RUN npx tsc -b
+
+FROM docker.io/library/node:22-alpine AS runtime
+WORKDIR /app
+ENV NODE_ENV=production
+USER node
+
+COPY --chown=node:node --from=builder /app/package.json ./
+COPY --chown=node:node --from=builder /app/node_modules ./node_modules
+COPY --chown=node:node --from=builder /app/packages ./packages
+COPY --chown=node:node --from=builder /app/apps/portal-api ./apps/portal-api
+COPY --chown=node:node --from=builder /app/apps/game-server ./apps/game-server
+
+EXPOSE 3101 3102
+CMD ["node", "apps/game-server/dist/index.js"]

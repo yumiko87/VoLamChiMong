@@ -1,0 +1,9 @@
+{
+  "name": "Võ Lâm Chi Mộng",
+  "short_name": "VLCM",
+  "start_url": "/choi/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#c9973e",
+  "orientation": "landscape"
+}

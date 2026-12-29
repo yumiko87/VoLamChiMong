@@ -1,0 +1,30 @@
+{
+  "name": "volamchimong",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VoLamChiMong — Production-grade, optimization- & security-first MMORPG monorepo unifying the best of 42.96.16.138, play.kyucvlcm.click, and Vo-lam-chi-mong-Offline.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -b",
+    "build": "tsc -b && npm --workspace apps/client run build",
+    "build:server": "tsc -b",
+    "build:client": "npm --workspace apps/client run build",
+    "test": "node scripts/run-tests.mjs",
+    "dev": "node apps/game-server/dist/dev-all.js",
+    "start:portal": "node apps/portal-api/dist/index.js",
+    "start:game": "node apps/game-server/dist/index.js",
+    "assets:import": "node packages/asset-pipeline/dist/cli.js",
+    "clean": "node -e \"const fs=require('node:fs');for(const p of ['packages/protocol/dist','packages/security/dist','packages/world-engine/dist','packages/asset-pipeline/dist','apps/portal-api/dist','apps/game-server/dist','apps/client/dist']){fs.rmSync(p,{recursive:true,force:true});}\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}

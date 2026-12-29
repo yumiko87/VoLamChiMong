@@ -1,0 +1,24 @@
+{
+  "name": "@vlcm/game-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@vlcm/portal-api": "0.1.0",
+    "@vlcm/protocol": "0.1.0",
+    "@vlcm/security": "0.1.0",
+    "@vlcm/world-engine": "0.1.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.13"
+  }
+}

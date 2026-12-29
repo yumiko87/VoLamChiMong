@@ -1,0 +1,676 @@
+// Wire layout follows the original client ItemStore (chunk-LTSCT4IL).
+const MAX_PAGES = 10;
+const originalMall = require('../../../resolved-data/original-mall.json');
+const gear = [
+  {id:900101,name:'Kiếm Tân Thủ (local)',position:1,attack:20,icon:3138,buyPrice:1000},
+  {id:900102,name:'Áo Tân Thủ (local)',position:3,defence:12,icon:3312,buyPrice:800},
+  {id:900103,name:'Nhẫn Tân Thủ (local)',position:9,hp:150,icon:4000,buyPrice:600},
+  {id:2011,name:'Kiếm Tinh Luyện (local)',position:1,attack:40,icon:3138,mallPrice:100},
+  {id:2012,name:'Áo Tinh Luyện (local)',position:3,defence:25,icon:3312,mallPrice:80},
+].map(d=>({...d,kind:2,stack:1,drugType:0,value:0,salePrice:100,shopType:d.position===1?1:3}));
+const vipGear = require('../../data/vip-gear.json').items.map(d=>({...d,kind:2,stack:1,party:0,limitGrade:1,durability:0,drugType:0,value:0,salePrice:0,flags:0}));
+const localDefs = [...gear,...vipGear,
+ ...[[900021,21,'Yên Ngựa'],[900022,22,'Giáp Ngựa'],[900023,23,'Móng Ngựa'],[900024,24,'Dây Cương']].map(([id,position,name])=>({id,position,name:name+' (local)',icon:4003,kind:2,stack:1,attack:position===21?10:0,defence:position===22?10:0,hp:position===24?50:0,moveSpeed:position===23?5:0,drugType:0,value:0})),
+  {id:900025,name:'Sữa Ngựa (local)',icon:4003,kind:1,stack:99,drugType:16,value:300},
+  {id:900020,name:'Cỏ Thú Cưỡi (local)',icon:4003,kind:1,stack:99,buyPrice:100,shopType:6,drugType:0,value:100},
+  ...require('../../data/meridian.json').items.map(item=>({...item,drugType:0,value:0})),
+  { id: 900013, name: 'Bùa Mở Rương (local miễn phí)', icon: 4003, drugType: 0, value: 0 },
+  { id: 900001, name: 'Kim Sang Dược (local)', icon: 4003, drugType: 16, value: 300, buyPrice: 100, salePrice: 20 },
+  { id: 900002, name: 'Nội Lực Đan (local)', icon: 4003, drugType: 17, value: 150, buyPrice: 80, salePrice: 16 },
+  // Bang Chủ Lệnh: guild.cjs requires it in the bag to found a guild, but no captured record defines it.
+  // The name is the client's own (the guild panel's token list); the icon is inferred from the lệnh-bài
+  // family (2031-2034 use small 3887-3890, big 3891-3894; Bang Chủ Lệnh's own icon was never captured);
+  // stack, flags and the general-store price are local.
+  { id: 1209, name: 'Bang Chủ Lệnh', icon: 3890, iconBig: 3894, kind: 1, stack: 99, flags: 11, drugType: 0, value: 0, buyPrice: 100000, salePrice: 0 },
+  // Bùa May Mắn (luckycard.cjs): the client's 属性打造卡 forging card. Its name is the client's own
+  // (luckycard.json #属性打造卡); the id, icon and the general-store price are local (no captured record).
+  { id: 900031, name: 'Bùa May Mắn', icon: 4003, kind: 1, stack: 99, drugType: 0, value: 0, buyPrice: 200000, salePrice: 0 },
+];
+const originalIds = new Set(originalMall.items.map(d=>d.id));
+const mountItems=require('../../../resolved-data/mount-items.json');
+// Definitions generated from the captured tables (weapon/wedding/prestige/mentor) plus the ones the
+// Độc Cô, Đan Điền and Cảnh giới modules need. Each source keeps its own provenance; see
+// server/data/original-items.json and the PROTOCOL-*.md docs.
+const systemItems=[
+  ...require('../../data/original-items.json').items,
+  ...require('./dugu.cjs').items,
+  ...require('../../data/dantian.json').items,
+  ...require('../../data/jingjie.json').items,
+  ...require('./amulet.cjs').items,
+];
+const base=[...localDefs.filter(d=>!originalIds.has(d.id)),...originalMall.items,...mountItems.filter(d=>!originalIds.has(d.id)&&!localDefs.some(v=>v.id===d.id))];
+// First definition of an id wins, so nothing already in the catalog is silently replaced.
+const taken=new Set(base.map(d=>d.id));
+// Visuals and details read out of the client fill what the catalog lacks (src/data/items.cjs).
+const itemAssets=require('../data/items.cjs');
+// The project's own catalog: captured originals + system modules + item-assets visuals + local items.
+const coreDefs=itemAssets.merge([...base,...systemItems.filter(d=>!taken.has(d.id)&&(taken.add(d.id),true))]);
+// Optional authoritative PUBLISHER layer (docs/PUBLISHER-DATA.md). Precedence: task-items.json >
+// goods.json > existing. A publisher definition overrides the project's fields for that id, and the
+// 4299 ids the project lacked are added. item-assets fills the visual fields (quality/look/ground) the
+// publisher does not carry, as the lowest layer. EXCEPTION: the project's own authored LOCAL items
+// (`localDefs`: 900xxx plus the reused ids 1209/2011/2012) are the local economy/gameplay layer and
+// are NOT overridden — otherwise the publisher's buyPrice:0 on the guild token (1209) would make a
+// guild impossible to found. When the layer is absent (a fresh clone) the project catalog is used as-is.
+const publisher=require('../data/publisher.cjs');
+// Optional CAPTURED layer (docs/ITEM-STATS-CAPTURE.md): S240 definitions the operator captured read-only
+// from the original server with their own account. It sits above the publisher: captured > publisher >
+// the project's own definitions.
+const captured=require('../data/captured-items.cjs');
+const localIds=new Set(localDefs.map(d=>d.id));
+// The publisher's goods.json carries 0 in every stat column and no optMax for all of its 4492 rows (its
+// dump was zeroed), and 0/'' for some icons/models/descs. A zero or empty there is "not supplied", never
+// a real value, so it must not wipe what the project already holds from a capture or a client table
+// (e.g. 114801 Hậu Nghệ Thần Cung attack 24546 / icon 7234, 60800 Thất Tịch Đối Bội attack 2500).
+const KEEP_WHEN_EMPTY=['attack','defence','crit','dodge','hp','mp','sp','attackSpeed','moveSpeed','icon','iconBig','model','desc','optMax'];
+const isEmpty=v=>v==null||v===0||v===''||(Array.isArray(v)&&v.every(x=>!x));
+// Builds the served catalog from the project's own definitions plus the optional layers. Pure, so the
+// tests can feed it small catalogs. `asset(id)` gives the item-assets visuals for an id the project lacks.
+function layerCatalog(core,{publisherCatalog=new Map(),capturedCatalog=new Map(),localIds:local=new Set(),asset=()=>null}={}){
+  const byId=new Map(core.map(d=>[d.id,d]));
+  const fillVisuals=out=>{const a=asset(out.id);if(a){if(out.quality==null&&a.quality!=null)out.quality=a.quality;if(out.look==null&&a.look)out.look=a.look;if(out.ground==null&&a.ground)out.ground=a.ground;}};
+  for(const [id,pdef] of publisherCatalog){
+    if(local.has(id)) continue;
+    const cur=byId.get(id);
+    const out=cur?{...cur,...pdef}:{...pdef};
+    if(cur){
+      for(const k of KEEP_WHEN_EMPTY) if(isEmpty(pdef[k])&&!isEmpty(cur[k])) out[k]=cur[k];
+      // A drug behaviour the project assigned (drugType/drugValue) is a LOCAL rule layered on a captured
+      // item — e.g. 2007 Lệnh Ân Sư grants exp via mentor.cjs, which the publisher's S240 dump marks as
+      // drugType 0 (not a generic potion). Keep the project's behaviour so those systems still work.
+      if(cur.drugType){out.drugType=cur.drugType;out.drugValue=cur.drugValue;}
+    }else fillVisuals(out);
+    byId.set(id,out);
+  }
+  // Captured rows are the original server's own S240 answer, so their zeros are real (an item with no
+  // defence really has 0) and they win field by field. Two guards only: an icon/model of 0 would draw
+  // nothing, so a known one is kept, and the project's LOCAL drug behaviour stays (as above).
+  for(const [id,cdef] of capturedCatalog){
+    if(local.has(id)) continue;
+    const cur=byId.get(id);
+    const out=cur?{...cur,...cdef}:{...cdef};
+    if(cur){
+      for(const k of ['icon','iconBig','model']) if(!cdef[k]&&cur[k]) out[k]=cur[k];
+      if(!cdef.desc&&cur.desc) out.desc=cur.desc;
+      if(cur.drugType){out.drugType=cur.drugType;out.drugValue=cur.drugValue;}
+    }else fillVisuals(out);
+    byId.set(id,out);
+  }
+  return [...byId.values()];
+}
+const defs=!publisher.present&&!captured.present?coreDefs:layerCatalog(coreDefs,{
+  publisherCatalog:publisher.present?publisher.catalog:new Map(),capturedCatalog:captured.catalog,localIds,asset:id=>itemAssets.asset(id)});
+// v0.4.0: Supplemental definitions for Tiền Trang / Mall items absent from original catalog.
+// Added to defs/defById (served lazily via held() & C1663 DefAsk), NEVER to loginDefs (keeps S240 < 65KB).
+const v2MallExtras=require('../../data/v2-mall-extras.json');
+const defsExisting=new Set(defs.map(d=>d.id));
+for(const d of v2MallExtras.extraDefs||[]){if(!defsExisting.has(d.id)){defs.push(d);defsExisting.add(d.id);}}
+const defById=new Map(defs.map(d=>[d.id,d]));
+// The wire frame length is u16-capped (app.cjs send), so the full 4000+ catalog cannot ride one S240.
+// The client merges defs by id (chunk-LTSCT4IL) and lazily asks for the rest with C1663 (DefAsk),
+// answered per id in handle(). The single login S240 carries the project's core catalog (with publisher
+// overrides applied), which keeps the login packet order protocol.test.cjs pins.
+const loginDefs=defs.filter(d=>taken.has(d.id));
+// An instance's colour byte (S241 record): its own quality, else the one the client tables give the item.
+const qualityOf=it=>it.quality??itemAssets.quality(it.id);
+// Preset forge state carried by a catalog definition (task-items.json): a shop-bought/granted weapon
+// arrives already starred/opted/innate. Reuses the existing instance stars/opts/innate fields.
+function presetTail(d){
+  const t={};
+  if(Array.isArray(d.presetStars)&&d.presetStars.length)t.stars=d.presetStars.map(s=>s|0);
+  if(Array.isArray(d.presetOpts)&&d.presetOpts.length)t.opts=d.presetOpts.map(o=>({type:o.type||0,val:o.val||0}));
+  if(d.presetInnate)t.innate=d.presetInnate|0;
+  return t;
+}
+// The client's own "can this role wear it" rule, Ut() in chunk-JDZN5XQZ (it greys out unfit gear but
+// still sends C261): too high a limitGrade fails; a sect-bound piece (party > 0) needs the same sect,
+// and a role without a sect falls back to at(): parties 1, 2, 6, 7, 8 are wearable when sex !== 1.
+const MALE_PARTIES=new Set([1,2,6,7,8]);
+function fits(d,role){
+  if((d.limitGrade||0)>(role.level||1)) return false;
+  if(!(d.party>0)) return true;
+  return (role.party||0)>0?d.party===role.party:MALE_PARTIES.has(d.party)===(role.sex!==1);
+}
+// Character body positions (client et[]: 1-12 base gear, 13 特殊, 14 神器, 15/16 玉佩, 17 游龙之刃,
+// 18 轩辕剑, 19 弓). 0 is "not equipment" and 20 has no slot; 21-24 are mount gear (mountGear()).
+const bodyPosition=p=>Number.isInteger(p)&&p>=1&&p<=19;
+// Variable-length instance tail (chunk-LTSCT4IL `I`): dur, innate, stars[], opts[], durMax, gems[],
+// cvFlags, cvVal, ascend. Byte-identical to the previous fixed tail for an item with no upgrades, and
+// the one place stars/opts/gems/innate/ascend reach the wire so the equip-upgrade systems show up
+// (gameplay/equip-upgrade.cjs, docs/PROTOCOL-REN-TRANG-BI.md). cvType/cvVal still carry Đồ Đằng.
+function writeInstanceTail(w,it){
+  w.i32(it.dur||0).u8(it.innate||0);
+  const stars=Array.isArray(it.stars)?it.stars:[];w.u8(stars.length);for(const s of stars)w.u8((s||0)&0xff);
+  const opts=Array.isArray(it.opts)?it.opts:[];w.u8(opts.length);for(const o of opts)w.u8((o.type||0)&0xff).i32(o.val||0);
+  w.i32(it.durMax||0);
+  const gems=Array.isArray(it.gems)?it.gems:[];w.u8(gems.length);for(const g of gems)w.i32(g.id||0).u8((g.type||0)&0xff).i32(g.val||0);
+  w.u8((it.cvType||0)&0x3f).u8(it.cvVal||0).u8(it.ascend||0);
+}
+module.exports = function inventory({ send, save, stats, mana, self, sheet, state, useBuff, useMount, useWeapon, transfer, resources, look, publisherShops, onSpend, rewardFn, onZhenqi }) {
+  const valid = (r, slot) => Number.isInteger(slot) && slot >= 100 && slot < 100 + r.inventory.pages * 30;
+  // Ids the local catalog once used and later had to give back to the originals. Each bump remaps
+  // what a saved character is carrying, or the item silently becomes whatever now owns that id.
+  const CATALOG_VERSION = 2;
+  const remaps = {
+    1: { 1001: 900001, 1002: 900002, 1013: 900013 },
+    // mentor.json's shop sells Sơ/Trung/Cao Tu Đơn on 2001-2003; the starter gear moved aside.
+    2: { 2001: 900101, 2002: 900102, 2003: 900103 },
+  };
+  function init(r) {
+    if (r.inventory) {
+      const from = r.inventory.originalCatalogVersion || 0;
+      for (let v = from + 1; v <= CATALOG_VERSION; v++) {
+        const map = remaps[v];
+        if (map) for (const it of r.inventory.slots) if (map[it.id]) it.id = map[it.id];
+      }
+      r.inventory.originalCatalogVersion = CATALOG_VERSION;
+    }
+    r.wallet ??= {gold:1000,locked:0};
+    r.inventory ??= { pages: 1, slots: [ { slot: 100, id: 900001, count: 20 }, { slot: 101, id: 900002, count: 20 } ], cooldown: 0, originalCatalogVersion: CATALOG_VERSION };
+  }
+  // The client draws a bag or worn record only once it holds the item's S240 definition, and its bag and
+  // character panels never ask for one (only shops, mail, achievements... call askDefs). The login S240
+  // carries the core catalog alone, so a held publisher item (e.g. admin gear 101121) showed as an empty
+  // slot with just its star badge. held() sends, before any S241, the defs of held ids this socket has
+  // not been given yet (plus their quality colours), in frames that stay under the u16 frame cap.
+  const DEFS_PER_FRAME=150;
+  function held(ws, items) {
+    const sent=ws.defsSent||(ws.defsSent=new Set(loginDefs.map(d=>d.id)));
+    const missing=[];
+    for(const it of items){if(sent.has(it.id))continue;const d=defById.get(it.id);if(d){sent.add(d.id);missing.push(d);}}
+    for(let i=0;i<missing.length;i+=DEFS_PER_FRAME){const part=missing.slice(i,i+DEFS_PER_FRAME);definitions(ws,part);qualities(ws,part);}
+  }
+  function definitions(ws, list = loginDefs) {
+    send(ws, 240, w => {
+      w.u16(list.length);
+      for (const d of list) {
+        w.i32(d.id).u8(d.kind ?? 1).u16(d.limitGrade ?? 1).str(d.name).u8(d.party || 0).i32(d.position || 0);
+        for (const key of ['attack','defence','crit','dodge']) w.f64(d[key] || 0);
+        w.i32(d.attackSpeed||0).i32(d.moveSpeed||0).f64(d.hp||0).f64(d.mp||0).i32(d.sp||0)
+          .i32(d.icon).i32(d.iconBig??d.icon).i32(d.model||0).i32(d.coolingTime??1000)
+          .u8(d.publicType??1).i32(d.publicTime??1000).i32(d.stack||99).i32(d.buyPrice||0).i32(d.salePrice||0)
+          .u8(d.flags??(d.salePrice?3:0)).i32(d.durability||0).u16(d.drugType||0).i32(d.drugValue??d.value??0);
+        for(let i=0;i<7;i++) w.i32(d.optMax?.[i]||0);
+      }
+    });
+  }
+  function menus(ws) {
+    send(ws,1660,w=>{w.u16(originalMall.items.length);for(const d of originalMall.items)w.i32(d.id).u16(d.menu||0);});
+  }
+  // S1442 DefMore (chunk-LTSCT4IL): u16 n, n x {i32 id, u16 grade}, n x u8 quality, then n x empty
+  // preset stars/opts/hidden. Sets the tooltip name colour of every def whose quality is known.
+  // Sent once the scene is ready (app.cjs, for the login defs) and after a C1663 DefAsk (for the asked
+  // ids). `list` defaults to the login defs, the only ones the client holds at scene-ready.
+  function qualities(ws, list = ws.defsSent ? [...ws.defsSent].map(id=>defById.get(id)).filter(Boolean) : loginDefs) {
+    const known=list.filter(d=>d.quality>0);
+    if(!known.length)return;
+    send(ws,1442,w=>{w.u16(known.length);for(const d of known)w.i32(d.id).u16(d.grade||0);for(const d of known)w.u8(d.quality);for(let i=0;i<known.length;i++)w.u8(0).u8(0).u8(0);});
+  }
+  function snapshot(ws) {
+    init(ws.role);
+    const inv = ws.role.inventory;
+    held(ws, inv.slots.filter(it=>it.slot>=100));
+    send(ws, 241, w => {
+      w.u8(2).u8(inv.pages).u16(inv.slots.filter(it=>it.slot>=100).length);
+      for(const it of inv.slots.filter(it=>it.slot>=100)) { w.i16(it.slot).i32(it.id).i32(it.count).u8(qualityOf(it)).u8(1); writeInstanceTail(w,it); }
+    });
+  }
+  function body(ws) {
+    const worn=ws.role.inventory.slots.filter(it=>it.slot<100);
+    held(ws, worn);
+    send(ws,241,w=>{
+      w.u8(1).u8(1).u16(worn.length);
+      for(const it of worn) { w.i16(it.slot).i32(it.id).i32(1).u8(qualityOf(it)).u8(1); writeInstanceTail(w,it); }
+    });
+  }
+  function bonuses(r) {
+    // Base stats of the worn pieces. crit/dodge/mp/sp were always on the definition (S240) but only
+    // matter now that real base stats reach the catalog (captured layer, docs/ITEM-STATS-CAPTURE.md).
+    const result={atk:0,def:0,hp:0,crit:0,dodge:0,mp:0,sp:0,weaponAtk:0,armorDef:0};
+    for(const it of r.inventory.slots.filter(it=>it.slot<100)) {
+      const d=defById.get(it.id);
+      if(d?.position===it.slot) {result.atk+=d.attack||0;result.def+=d.defence||0;result.hp+=d.hp||0;result.crit+=d.crit||0;result.dodge+=d.dodge||0;result.mp+=d.mp||0;result.sp+=d.sp||0;if(d.position===1)result.weaponAtk+=d.attack||0;else result.armorDef+=d.defence||0;}
+    }
+    return result;
+  }
+  function add(r,d,count) {
+    const inv=r.inventory,limit=d.stack||99,bag=inv.slots.filter(it=>it.slot>=100);
+    const stacks=bag.filter(it=>it.id===d.id);
+    if(stacks.reduce((n,it)=>n+limit-it.count,0)+(inv.pages*30-bag.length)*limit<count)return false;
+    let left=count;
+    for(const it of stacks){const n=Math.min(limit-it.count,left);it.count+=n;left-=n;}
+    // A fresh instance carries the definition's preset forge state (task-items.json), so a bought or
+    // granted weapon arrives with its stars/opts/innate. Stackable items never have presets.
+    const preset=presetTail(d);
+    for(let slot=100;left>0;slot++)if(!inv.slots.some(it=>it.slot===slot)){
+      const n=Math.min(limit,left);inv.slots.push({slot,id:d.id,count:n,...preset});left-=n;
+    }
+    return true;
+  }
+  function wallet(ws) {send(ws,850,w=>w.f64(ws.role.wallet.gold).f64(ws.role.wallet.locked).f64(0));}
+  const baseMallRows=originalMall.tabs.flatMap(t=>t.rows.map(row=>({...row,tab:t.tab})));
+  const extraMallRows=process.env.VLCM_V2_MALL==='0'?[]:(v2MallExtras.mallRows||[]);
+  const mallRows=[...baseMallRows];
+  for(const row of extraMallRows){if(!mallRows.some(x=>x.tab===row.tab&&x.itemId===row.itemId))mallRows.push(row);}
+  const mallLimits=new Map((originalMall.limits||[]).flatMap(t=>t.rows.map(row=>[row.id,row.limit])));
+  const description=id=>mallRows.find(row=>row.itemId===id)?.desc || defById.get(id)?.desc || '';
+  const itemEffectsV2=require('./item-effects-v2.cjs').createItemEffectsV2({defById,add,send,save,stats,self,sheet,resources,state,rewardFn,onZhenqi});
+  function limitState(r) {
+    const day=new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+    if(r.mallPurchases?.day!==day)r.mallPurchases={day,rows:{}};
+    return r.mallPurchases.rows;
+  }
+  function limitStateDay(r) { limitState(r);return r.mallPurchases.day; }
+  function limits(ws,tab) {
+    const purchases=limitState(ws.role),rows=mallRows.filter(row=>row.tab===tab&&mallLimits.has(row.id));
+    send(ws,855,w=>{w.u8(tab).u32(Math.max(1,Math.ceil((Date.parse(limitStateDay(ws.role))+86400000-7*3600000-Date.now())/1000))).u16(rows.length);for(const row of rows)w.i32(row.id).i32(mallLimits.get(row.id)).i32(purchases[row.id]||0);});
+  }
+  function mall(ws,id,b) {
+    // 843 Withdraw is i32 amount, u8 kind, i32 0 (chunk-GGPOOTDX.js withdraw(), the Rút TPoint panel).
+    const sizes={840:5,841:8,842:5,843:9,844:0};
+    if(b.length!==sizes[id])throw Error('mall packet length');
+    if(id===843) { send(ws,112,w=>w.u8(1).str('TPoint local dùng thử, không hỗ trợ rút/nạp tiền thật.'));return true; }
+    if(id===844){send(ws,854,w=>w.f64(0).f64(0).u8(0).i32(0));return true;}
+    if(id===840) {
+      const tab=b[0],captured=originalMall.tabs.find(t=>t.tab===tab);
+      const rows=mallRows.filter(r=>r.tab===tab);
+      send(ws,851,w=>{w.u8(tab).u32((captured?.hash||1)+extraMallRows.filter(r=>r.tab===tab).length).u8(1).u16(rows.length);for(const row of rows)w.i32(row.id).i32(row.itemId).i32(row.price).i32(row.origin).u8(+row.hot).u8(+row.off).str(row.name).i32(row.iconBig).str(row.effect).str(row.desc);});
+      limits(ws,tab);
+      wallet(ws);return true;
+    }
+    const row=mallRows.find(row=>(id===841?row.id:row.itemId)===b.readInt32BE());
+    if(!row)return true;
+    const d=defById.get(row.itemId);
+    if(id===842){send(ws,853,w=>w.i32(row.id).i32(d.id).i32(row.price).i32(mallLimits.has(row.id)?Math.max(0,mallLimits.get(row.id)-(limitState(ws.role)[row.id]||0)):-1).u8(row.tab).str(row.name).i32(row.iconBig).str(row.effect));return true;}
+    const count=b.readInt32BE(4),cost=count*row.price,key=row.tab===5?'locked':'gold',purchases=limitState(ws.role);
+    if(mallLimits.has(row.id)&&(purchases[row.id]||0)+count>mallLimits.get(row.id)){send(ws,112,w=>w.u8(1).str('Đã vượt giới hạn mua hôm nay.'));return true;}
+    if(count<1||count>9999||cost>ws.role.wallet[key]||!add(ws.role,d,count)){
+      send(ws,112,w=>w.u8(1).str('Không đủ TPoint hoặc chỗ trống trong túi.'));return true;
+    }
+    ws.role.wallet[key]-=cost;purchases[row.id]=(purchases[row.id]||0)+count;save();wallet(ws);snapshot(ws);limits(ws,row.tab);
+    onSpend?.(ws,cost);
+    send(ws,852,w=>w.i32(d.id).u8(1).u8(key==='locked'?2:1).i32(count));return true;
+  }
+  function login(ws) {
+    init(ws.role); definitions(ws);menus(ws);held(ws,ws.role.inventory.slots);
+    // Keep expansion free on the local server, including the original paid tiers.
+    send(ws, 1441, w => {
+      w.u8(MAX_PAGES - 1);
+      for (let page = 2; page <= MAX_PAGES; page++) w.u8(page).i32(900013).i32(0);
+    });
+    snapshot(ws);body(ws);wallet(ws);
+  }
+  const scenes = new Map();
+  // --- ALL 15 Merchant NPCs across scenes 20001, 20002, 20030 ---
+  // Note: 1090 (Giả Ý Bính [Tiểu Nhị]) and 1680 (Ngự Sứ [Thành Chiến]) have type===2,
+  // and 1739 (Chủ Tiệm Tạp Hóa) has an empty nickname, so merchantInfo matches by id OR nickname.
+  function merchant(r, npcId) {
+    if (!scenes.has(r.scene)) {
+      try { scenes.set(r.scene, require('../../../resolved-data/scene/' + r.scene + '.json')); }
+      catch { return null; }
+    }
+    return scenes.get(r.scene).npcs?.find(n => n.id === npcId && !!merchantInfo(n) && Math.max(Math.abs(n.x - r.x), Math.abs(n.y - r.y)) <= 8);
+  }
+  const MERCHANT_CATS = {
+    'Thợ Rèn': ['weapon'],
+    'Vũ Khí': ['weapon'],
+    'Gấm Vóc': ['armor'],
+    'Trang Sức': ['jewelry'],
+    'Thuốc': ['medicine', 'consumable'],
+    'Tạp Hóa': ['sundries', 'consumable'],
+    'Chủ Tiệm Tạp Hóa': ['sundries', 'consumable'],
+    'Tiểu Nhị': ['sundries', 'consumable'],
+    'Luyện Ngựa': ['mount'],
+    'Thú Cưỡi': ['mount'],
+    'Bí Kíp': ['book'],
+    'Thành Chiến': ['war'],
+  };
+  const MEDICINE_RE = /Dược|Đan|Đơn|Máu|Nội Lực|Thể Lực/i;
+  const SUNDRIES_20001 = [
+    1019, 20005, 30401, 9101, 1002,
+    31101, 31102, 31103, 31104, 31105, 31106,
+    { id: 1012, price: 500 }, { id: 1201, price: 1000 }, { id: 1209, price: 100000 },
+  ];
+  const XIAOER_20002 = [
+    20005, 1019, 9101, 1002, 30401, { id: 1201, price: 1000 },
+  ];
+  const MOUNT_FALLBACK = [
+    121101, 122101, 123101, 124101, 30401,
+    { id: 1007, price: 1000 }, { id: 1008, price: 1000 }, { id: 1009, price: 1000 },
+    { id: 1011, price: 1000 }, { id: 1227, price: 1000 }, { id: 1230, price: 1000 },
+    { id: 1218, price: 1000 }, { id: 1224, price: 1000 }, { id: 9120, price: 1000 },
+  ];
+  const WAR_20002 = [
+    30101, 30102, 30103, 30104, 30107,
+    30201, 30202, 30203, 30204,
+    30301, 30302, 30303, 30304,
+    1019, 721636,
+  ];
+  const BOOK_FALLBACK = [52006, 52007, 52008, 52009, 53001, 53002, 53003, 53004, 53005, 53006, 53007, 57001];
+  function shopCategory(d) {
+    if (d.kind === 5) return 'book';
+    if ((d.kind || 1) !== 2) return MEDICINE_RE.test(String(d.name || '')) || (d.drugType || 0) > 0 ? 'medicine' : 'sundries';
+    const p = d.position || 0;
+    if (p >= 21 && p <= 31) return 'mount';
+    if (p >= 1 && p <= 2) return 'weapon';
+    if (p >= 3 && p <= 6) return 'armor';
+    return 'jewelry';
+  }
+  const shopAssign = new Map();
+  function sceneMerchantKeys(scene) {
+    try {
+      return (require('../../../resolved-data/scene/' + scene + '.json').npcs || [])
+        .map(n => { const mi = merchantInfo(n); return mi ? { id: n.id, key: mi.key, cat: mi.cat } : null; })
+        .filter(Boolean);
+    } catch { return []; }
+  }
+  function publisherAssignment(scene) {
+    if (shopAssign.has(scene)) return shopAssign.get(scene);
+    const ids = publisherShops.get(scene) || [], list = sceneMerchantKeys(scene);
+    const byKey = new Map(list.map(x => [x.key, new Set()]));
+    const firstBy = cats => list.find(x => cats.includes(x.cat))?.key;
+    for (const id of ids) {
+      const d = defById.get(id); if (!d) continue;
+      const cat = shopCategory(d);
+      let key = firstBy([cat]);
+      if (!key) {
+        if (cat === 'book') key = firstBy(['book', 'sundries', 'medicine']);
+        else if (cat === 'medicine') key = firstBy(['sundries', 'war']);
+        else if (cat === 'sundries') key = firstBy(['medicine', 'war']);
+        else if (cat === 'mount') key = firstBy(['mount']);
+        else key = firstBy(['weapon', 'armor', 'jewelry']);
+      }
+      if (key && byKey.has(key)) byKey.get(key).add(id);
+    }
+    shopAssign.set(scene, byKey);
+    return byKey;
+  }
+  const publisherScene = scene => !!publisherShops?.has(scene);
+  function fallbackList(entries, defaultPrice) {
+    return entries
+      .map(e => { const d = typeof e === 'number' ? defById.get(e) : defById.get(e.id); if (!d) return null; const p = (typeof e === 'object' && e.price) || d.buyPrice || defaultPrice; return { ...d, buyPrice: p }; })
+      .filter(Boolean);
+  }
+  function goodsForMerchant(scene, npc) {
+    const mi = merchantInfo(npc);
+    if (!mi) return [];
+    const pub = publisherScene(scene);
+    const strictPub = process.env.VLCM_V2_SHOPS === '0';
+    if (!strictPub && mi.key === 'Tiểu Nhị' && scene === 20002) return fallbackList(XIAOER_20002, 500);
+    if (!strictPub && mi.key === 'Chủ Tiệm Tạp Hóa' && scene === 20002) {
+      const set = publisherAssignment(scene).get('Tiểu Nhị');
+      const ids = set ? [...set].map(id => defById.get(id)).filter(d => d && d.buyPrice > 0) : [];
+      if (ids.length) return ids;
+      return fallbackList(SUNDRIES_20001, 500);
+    }
+    if (!strictPub && mi.cat === 'war') return fallbackList(WAR_20002, 500);
+    let goods = [];
+    if (pub) {
+      const set = publisherAssignment(scene).get(mi.key);
+      goods = set ? [...set].map(id => defById.get(id)).filter(d => d && d.buyPrice > 0) : [];
+    } else if (mi.cat === 'mount') {
+      goods = fallbackList(MOUNT_FALLBACK, 1000);
+    } else {
+      const type = mi.shopType;
+      goods = defs.filter(d => !originalIds.has(d.id) && d.buyPrice && (d.shopType || 4) === (type === 5 ? 4 : type)
+        && (mi.cat !== 'armor' || d.position === 3) && (mi.cat !== 'jewelry' || d.position === 9));
+    }
+    // Guarantee non-empty authentic stock for every merchant category (skipped only when VLCM_V2_SHOPS=0 for baseline contract test)
+    if (!goods.length && !strictPub) {
+      if (mi.cat === 'sundries') goods = fallbackList(SUNDRIES_20001, 500);
+      else if (mi.cat === 'medicine') goods = fallbackList(WAR_20002, 200);
+      else if (mi.cat === 'book') goods = fallbackList(BOOK_FALLBACK, 30000);
+      else if (mi.cat === 'mount') goods = fallbackList(MOUNT_FALLBACK, 1000);
+      else if (mi.cat === 'weapon') goods = defs.filter(d => d.kind === 2 && d.position >= 1 && d.position <= 2 && d.buyPrice > 0).slice(0, 40);
+      else if (mi.cat === 'armor') goods = defs.filter(d => d.kind === 2 && d.position >= 3 && d.position <= 6 && d.buyPrice > 0).slice(0, 40);
+      else if (mi.cat === 'jewelry') goods = defs.filter(d => d.kind === 2 && d.position >= 7 && d.position <= 20 && d.buyPrice > 0).slice(0, 40);
+    }
+    return goods;
+  }
+  function shop(ws, id, b) {
+    const sizes = { 300: 4, 266: 4, 267: 12, 268: 14 };
+    if (b.length !== sizes[id]) throw Error('shop packet length');
+    const r = ws.role, npc = merchant(r, b.readInt32BE());
+    const notice = text => send(ws, 112, w => w.u8(1).str(text));
+    if (!npc) { notice('Hãy đến gần thương nhân để mua bán.'); return true; }
+    const mi = merchantInfo(npc);
+    const type = mi.shopType;
+    const goods = goodsForMerchant(r.scene, npc);
+    if (id === 300) {
+      send(ws, 320, w => w.i32(npc.id).i32(npc.icon).i32(type)
+        .u8(1).i32(2).str('Giao dịch').u8(1).u8(0).u8(0).u8(1).u8(0));
+      return true;
+    }
+    if (id === 266) {
+      ws.itemShop = { npcId: npc.id, scene: r.scene };
+      // Preload S240 definitions (+ S1442 qualities) before S246: client ShopPanel.buildList()
+      // drops any item id missing from w.def() and never calls askDefs() for S246 items.
+      held(ws, goods);
+      send(ws, 246, w => { w.i32(npc.id).u8(type).u16(goods.length); for (const d of goods) w.i32(d.id).i32(d.buyPrice); });
+      return true;
+    }
+    if (ws.itemShop?.npcId !== npc.id || ws.itemShop.scene !== r.scene) return true;
+    const itemId = b.readInt32BE(4), count = b.readInt32BE(8), d = defById.get(itemId);
+    if (!d || count < 1 || count > 9999) return true;
+    const inv = r.inventory;
+    let amount;
+    if (id === 267) {
+      const good = goods.find(g => g.id === itemId);
+      if (!good || !good.buyPrice) { notice('Tiệm không bán vật phẩm này.'); return true; }
+      amount = good.buyPrice * count;
+      if (r.copper < amount) { notice('Không đủ đồng.'); return true; }
+      if (!add(r, d, count)) { notice('Túi đồ không đủ chỗ.'); return true; }
+      r.copper -= amount;
+    } else {
+      const it = inv.slots.find(it => it.slot === b.readInt16BE(12));
+      if (!d.salePrice || !it || it.id !== itemId || it.count < count || !valid(r, it.slot)) return true;
+      amount = Math.floor(d.salePrice * count * 0.5);
+      if (!Number.isSafeInteger(r.copper + amount)) return true;
+      it.count -= count; inv.slots = inv.slots.filter(it => it.count > 0); r.copper += amount;
+    }
+    save(); snapshot(ws); self(ws); sheet(ws);
+    send(ws, 247, w => w.u8(id === 267 ? 1 : 2).i32(itemId).i32(count).f64(amount));
+    return true;
+  }
+  function handle(ws,id,b) {
+    if (![260,261,262,263,264,265,266,267,268,269,300,840,841,842,843,844,1663].includes(id)) return false;
+    const r=ws.role; init(r);
+    if([840,841,842,843,844].includes(id)) return mall(ws,id,b);
+    if([266,267,268,300].includes(id)) return shop(ws,id,b);
+    const inv=r.inventory, slots=inv.slots;
+    const notice = text => send(ws,112,w=>w.u8(1).str(text));
+    // C1663 DefAsk (chunk-LTSCT4IL): the client asks for defs of item ids it does not yet hold. Answer
+    // with just those ids from the full catalog (the client merges them by id), plus their quality
+    // colours. This is how the client fills in publisher items it meets in shops, bags, drops and mail.
+    if(id===1663) { if(!b.length || b.length!==1+b[0]*4) throw Error('item definitions length');
+      const asked=[]; for(let i=0;i<b[0];i++){const d=defById.get(b.readInt32BE(1+i*4)); if(d)asked.push(d);}
+      definitions(ws,asked);menus(ws);qualities(ws,asked);
+      const sent=ws.defsSent||(ws.defsSent=new Set(loginDefs.map(d=>d.id)));for(const d of asked)sent.add(d.id); return true; }
+    if(id===269) { if(b.length!==4) throw Error('item desc length'); const itemId=b.readInt32BE();send(ws,249,w=>w.i32(itemId).str(description(itemId))); return true; }
+    const sizes={260:10,261:5,262:2,263:6,264:0,265:0};
+    if(b.length!==sizes[id]) throw Error('inventory packet length');
+    if(id===265) {
+      if(inv.pages >= MAX_PAGES) { notice('Rương đã mở tối đa 300 ô.'); return true; }
+      inv.pages++;
+      save();
+      send(ws,248,w=>w.u8(inv.pages));
+      snapshot(ws);
+      notice('Đã mở rộng rương: ' + inv.pages * 30 + ' ô (miễn phí trên server local).');
+      return true;
+    }
+    const slot = id===260?b.readInt16BE(4):b.length?b.readInt16BE(0):0;
+    const item=slots.find(it=>it.slot===slot);
+    const empty=()=>{for(let s=100;s<100+inv.pages*30;s++) if(!slots.some(it=>it.slot===s)) return s; return null;};
+    if(id===261 && item) {
+      const d=defById.get(item.id);
+      // Bows (114101-114801) and Động Tiêu (118101-118701) are kind 2 / position 19 in the original's
+      // S240, so the client's activate() sends C261 equip for them. They are the weapon panel's items:
+      // using one grants or upgrades the bow/flute (weapon.use), exactly like C260, and it is never worn.
+      if(b[2]===1 && valid(r,slot) && useWeapon?.(ws,item)) {
+        inv.slots=inv.slots.filter(it=>it.count>0);save();snapshot(ws);return true;
+      }
+      if(b[2]===1 && valid(r,slot) && d?.kind===2 && bodyPosition(d.position)) {
+        // Level: notice-table 508 (volamcm-licensed, the closest original source; the Mộng Chí Tôn
+        // client defines no refusal text, it only greys the piece out). Sect/gender: refused silently,
+        // because no original text exists for it.
+        if((d.limitGrade||0)>(r.level||1)){notice('Trang bị này chỉ dùng cho cấp '+d.limitGrade+' trở lên.');return true;}
+        if(!fits(d,r)) return true;
+        const old=slots.find(it=>it.slot===d.position);
+        if(old)old.slot=slot;item.slot=d.position;
+        save();snapshot(ws);body(ws);self(ws);sheet(ws);if(d.look||defById.get(old?.id)?.look)look?.(ws);return true;
+      }
+      if(slot<100 && b[2]===2) {
+        let target=b.readInt16BE(3);if(target===0)target=empty();
+        if(valid(r,target)&&!slots.some(it=>it.slot===target)){
+          item.slot=target;save();snapshot(ws);body(ws);self(ws);sheet(ws);if(d?.look)look?.(ws);
+        }
+        return true;
+      }
+    }
+    if(id===264) {
+      const worn=slots.filter(it=>it.slot<100);
+      const bag=slots.filter(it=>it.slot>=100).sort((a,b)=>a.id-b.id||a.slot-b.slot);
+      const merged=[];
+      for(const it of bag) { let left=it.count;const limit=defById.get(it.id)?.stack||99; for(const old of merged) if(old.id===it.id && old.count<limit) { const n=Math.min(limit-old.count,left);old.count+=n;left-=n; } if(left) merged.push({...it,count:left}); }
+      inv.slots=[...worn,...merged.map((it,i)=>({...it,slot:100+i}))];
+    } else if(!item || !valid(r,slot)) return true;
+    else if(id===262) slots.splice(slots.indexOf(item),1);
+    else if(id===263) {
+      const count=b.readInt32BE(2), target=empty();
+      if(count<=0 || count>=item.count || target===null) return true;
+      item.count-=count;slots.push({...item,slot:target,count});
+    } else if(id===261) {
+      let target=b.readInt16BE(3);
+      // notice-table 351 (volamcm-licensed, closest original source). Mount gear (21-24) goes through
+      // the mount panel (mountGear), so a C261 equip of it is dropped without a notice.
+      if(b[2]!==2) { const d=defById.get(item.id); if(!(d?.kind===2&&d.position>=21)) notice('Vật phẩm này không phải trang bị'); return true; }
+      if(target===0) target=empty();
+      if(!valid(r,target)||target===slot) return true;
+      const other=slots.find(it=>it.slot===target);
+      if(other?.id===item.id) { const n=Math.min((defById.get(item.id)?.stack||99)-other.count,item.count);other.count+=n;item.count-=n; }
+      else { if(other) other.slot=slot; item.slot=target; }
+    } else if(id===260) {
+      const d=defById.get(item.id), count=b.readInt32BE(6);
+      if(!d || b.readInt32BE(0)!==item.id || count<1 || count>item.count) return true;
+      if(item.id===9318 && itemEffectsV2.use(ws,item,d,count,notice)){inv.slots=inv.slots.filter(it=>it.count>0);snapshot(ws);return true;}
+      if(useMount?.(ws,item)){inv.slots=inv.slots.filter(it=>it.count>0);snapshot(ws);return true;}
+      if(useBuff?.(ws,item,d,description(item.id),count,notice)){
+        inv.slots=inv.slots.filter(it=>it.count>0);snapshot(ws);return true;
+      }
+      if(itemEffectsV2.use(ws,item,d,count,notice)){
+        inv.slots=inv.slots.filter(it=>it.count>0);snapshot(ws);return true;
+      }
+      if([1013,9249,1018,1019].includes(item.id)) {
+        if(!ws.ready || !ws.entity || count!==1)return true;
+        if(item.id===1013||item.id===9249){
+          const next=inv.pages+1;
+          if((item.id===1013&&next>5)||(item.id===9249&&(next<6||next>7))){notice('Bùa thường mở trang 2–5; bùa Cao mở trang 6–7.');return true;}
+          inv.pages++;send(ws,248,w=>w.u8(inv.pages));
+        } else if(item.id===1018){
+          const worn=slots.filter(it=>it.slot<100&&it.durMax>0&&it.dur<it.durMax);
+          if(!worn.length){notice('Trang bị không có độ bền cần hồi phục.');return true;}
+          for(const it of worn)it.dur=it.durMax;body(ws);
+        } else {
+          if((r.combat?.pvpUntil||0)>Date.now() || Math.max(r.combat?.castUntil||0,r.combat?.inCombatUntil||0)>Date.now() || (r.combat?.hp??stats(r).hp)<=0){notice('Không thể hồi thành khi đang chiến đấu hoặc đã tử vong.');return true;}
+          if(!transfer?.(ws,20002)){notice('Chưa tìm được điểm hồi thành hợp lệ.');return true;}
+        }
+        item.count--;inv.slots=slots.filter(it=>it.count>0);save();snapshot(ws);return true;
+      }
+      if(originalIds.has(item.id)){notice('Vật phẩm gốc đã có trong túi; hiệu ứng sử dụng này chưa được triển khai trên server local.');return true;}
+      if(!d || ![900001,900002].includes(d.id) || !d.drugType || b.readInt32BE(0)!==item.id || count<1 || count>item.count) return true;
+      if(inv.cooldown>Date.now()) return true;
+      const max=stats(r), key=d.drugType===16?'hp':'mp';
+      const current=key==='mp'?mana(ws):Math.min(max.hp,r.combat.hp??max.hp);
+      if(current>=max[key]) { notice('Sinh lực/nội lực đã đầy.'); return true; }
+      const used=Math.min(count,Math.ceil((max[key]-current)/d.value));
+      r.combat[key]=Math.min(max[key],current+d.value*used);item.count-=used;inv.cooldown=Date.now()+1000;
+      send(ws,245,w=>w.u8(2).i32(900001).i32(1000).i32(900002).i32(1000));
+      self(ws);sheet(ws);resources?.(ws);
+    }
+    inv.slots=inv.slots.filter(it=>it.count>0);
+    save();snapshot(ws);return true;
+  }
+  function writeItem(w,it){w.i16(it.slot).i32(it.id).i32(it.count||1).u8(qualityOf(it)).u8(1);writeInstanceTail(w,it);}
+  function mountGear(ws,m,slot,equip){
+    const r=ws.role;init(r);const inv=r.inventory;
+    if(equip){const it=inv.slots.find(v=>v.slot===slot&&slot>=100),d=defById.get(it?.id);
+      if(!it||it.count!==1||d?.kind!==2||d.position<21||d.position>31)return 'Cần chọn đúng trang bị thú cưỡi trong túi.';
+      if((d.limitGrade||1)>(r.level||1))return 'Chưa đủ cấp mặc trang bị.';
+      const old=m.gear.find(v=>v.slot===d.position);m.gear=m.gear.filter(v=>v!==old);inv.slots=inv.slots.filter(v=>v!==it);m.gear.push({...it,slot:d.position});if(old)inv.slots.push({...old,slot});
+    }else{const it=m.gear.find(v=>v.slot===slot);if(!it)return 'Không tìm thấy trang bị thú.';let target;for(let i=100;i<100+inv.pages*30;i++)if(!inv.slots.some(v=>v.slot===i)){target=i;break;}if(target===undefined)return 'Túi đồ đã đầy.';m.gear=m.gear.filter(v=>v!==it);inv.slots.push({...it,slot:target});}
+    return null;
+  }
+  function mountBonuses(m){const out=Array(9).fill(0);for(const it of m.gear||[]){const d=defById.get(it.id);if(!d)continue;for(const [i,key]of [[0,'hp'],[1,'mp'],[2,'sp'],[3,'attack'],[4,'defence'],[5,'crit'],[6,'dodge'],[8,'moveSpeed'],[7,'attackSpeed']])out[i]+=d[key]||0;}return out;}
+  // Trade, mail and stall move whole item instances between bags. Both helpers are all-or-nothing:
+  // take() removes exact {slot,id,count} stacks from the bag, receive() places instances (a plain
+  // stack merges like a purchase, one carrying its own state keeps a slot of its own). On failure
+  // the bag is left exactly as it was.
+  function take(r,picks){init(r);const inv=r.inventory,found=picks.map(p=>inv.slots.find(it=>it.slot===p.slot&&valid(r,it.slot)&&it.id===p.id&&it.count>=p.count));
+    if(found.some(it=>!it)||new Set(found).size!==found.length)return null;
+    const out=found.map((it,i)=>({...it,count:picks[i].count}));
+    found.forEach((it,i)=>{it.count-=picks[i].count;});inv.slots=inv.slots.filter(it=>it.count>0);return out;}
+  function receive(r,items){init(r);const inv=r.inventory,before=inv.slots.map(it=>({...it}));
+    for(const it of items){const d=defById.get(it.id);let ok=!!d&&Number.isSafeInteger(it.count)&&it.count>0;
+      if(ok&&Object.keys(it).some(k=>!['slot','id','count'].includes(k))){let s=100;while(s<100+inv.pages*30&&inv.slots.some(v=>v.slot===s))s++;ok=s<100+inv.pages*30;if(ok){const {slot,...rest}=it;inv.slots.push({...rest,slot:s});}}
+      else if(ok)ok=add(r,d,it.count);
+      if(!ok){inv.slots=before;return false;}}
+    return true;}
+  return {init,login,qualities,held,handle,snapshot,body,wallet,bonuses,writeItem,mountGear,mountBonuses,take,receive,merchantInfo,goodsForMerchant,grant(r,id,count){init(r);const d=defById.get(id);return !!d&&Number.isSafeInteger(count)&&count>0&&add(r,d,count);}};
+};
+
+const MERCHANT_BY_ID = Object.freeze({
+  1010: { shopType: 1, cat: 'weapon',   key: 'Thợ Rèn' },
+  1020: { shopType: 3, cat: 'armor',    key: 'Gấm Vóc' },
+  1030: { shopType: 4, cat: 'medicine', key: 'Thuốc' },
+  1040: { shopType: 5, cat: 'sundries', key: 'Tạp Hóa' },
+  1050: { shopType: 3, cat: 'jewelry',  key: 'Trang Sức' },
+  1090: { shopType: 5, cat: 'sundries', key: 'Tiểu Nhị' },
+  1638: { shopType: 1, cat: 'weapon',   key: 'Vũ Khí' },
+  1639: { shopType: 4, cat: 'medicine', key: 'Thuốc' },
+  1640: { shopType: 3, cat: 'jewelry',  key: 'Trang Sức' },
+  1642: { shopType: 3, cat: 'armor',    key: 'Gấm Vóc' },
+  1647: { shopType: 6, cat: 'mount',    key: 'Thú Cưỡi' },
+  1650: { shopType: 5, cat: 'book',     key: 'Bí Kíp' },
+  1680: { shopType: 4, cat: 'war',      key: 'Thành Chiến' },
+  1723: { shopType: 6, cat: 'mount',    key: 'Luyện Ngựa' },
+  1739: { shopType: 5, cat: 'sundries', key: 'Chủ Tiệm Tạp Hóa' },
+});
+const MERCHANT_BY_NICK = Object.freeze({
+  'Thợ Rèn':          { shopType: 1, cat: 'weapon',   key: 'Thợ Rèn' },
+  'Vũ Khí':           { shopType: 1, cat: 'weapon',   key: 'Vũ Khí' },
+  'Gấm Vóc':          { shopType: 3, cat: 'armor',    key: 'Gấm Vóc' },
+  'Trang Sức':        { shopType: 3, cat: 'jewelry',  key: 'Trang Sức' },
+  'Thuốc':            { shopType: 4, cat: 'medicine', key: 'Thuốc' },
+  'Tạp Hóa':          { shopType: 5, cat: 'sundries', key: 'Tạp Hóa' },
+  'Chủ Tiệm Tạp Hóa': { shopType: 5, cat: 'sundries', key: 'Chủ Tiệm Tạp Hóa' },
+  'Tiểu Nhị':         { shopType: 5, cat: 'sundries', key: 'Tiểu Nhị' },
+  'Luyện Ngựa':       { shopType: 6, cat: 'mount',    key: 'Luyện Ngựa' },
+  'Thú Cưỡi':         { shopType: 6, cat: 'mount',    key: 'Thú Cưỡi' },
+  'Bí Kíp':           { shopType: 5, cat: 'book',     key: 'Bí Kíp' },
+  'Thành Chiến':      { shopType: 4, cat: 'war',      key: 'Thành Chiến' },
+});
+function merchantInfo(npc) {
+  if (!npc) return null;
+  if (MERCHANT_BY_ID[npc.id]) return MERCHANT_BY_ID[npc.id];
+  const nick = String(npc.nickname || '').trim();
+  if (nick && MERCHANT_BY_NICK[nick]) return MERCHANT_BY_NICK[nick];
+  const name = String(npc.name || '').trim();
+  if (name && MERCHANT_BY_NICK[name]) return MERCHANT_BY_NICK[name];
+  return null;
+}
+
+module.exports.itemDefinitions=defs;
+module.exports.merchantInfo=merchantInfo;
+// The project's own catalog BEFORE the publisher layer (task-items/goods) is applied. The publisher
+// layer overrides captured/original defs, so tests that guard the project's own capture pipeline read
+// this instead of itemDefinitions, and it equals itemDefinitions when the layer is absent.
+module.exports.coreDefinitions=coreDefs;
+// Exported so equip-upgrade.cjs and its tests can read/emit the same variable-length instance record.
+module.exports.writeInstanceTail=writeInstanceTail;
+// The catalog layering (captured > publisher > project), the client's wear rule and the preset forge
+// state of a fresh instance, shared with the admin panel and the tests.
+module.exports.layerCatalog=layerCatalog;
+module.exports.fits=fits;
+module.exports.bodyPosition=bodyPosition;
+module.exports.presetTail=presetTail;
+module.exports.qualityOf=qualityOf;
